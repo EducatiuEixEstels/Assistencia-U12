@@ -130,6 +130,7 @@ tr:nth-child(even) td{background:var(--fila)}
       <div id="lList"></div>
       <div class="btns" id="lBtns">
         <button class="btn lima" id="lAllP">Marcar tothom present</button>
+        <button class="btn" id="lWa">Compartir per WhatsApp</button>
         <button class="btn sec" id="lNota">Nota de la sessió</button>
         <button class="btn perill" id="lDel">Esborrar llista</button>
       </div>
@@ -202,7 +203,7 @@ tr:nth-child(even) td{background:var(--fila)}
       <p class="small" style="line-height:1.5">Són dades de persones menors d'edat. Recomanacions: mòbil amb bloqueig de pantalla, guardar només nom, cognoms, grup i any de naixement (cap dada de salut), no compartir les còpies en grups de WhatsApp amb famílies i esborrar les dades del dispositiu en acabar la temporada.</p>
       <div class="btns"><button class="btn perill" id="aReset">Esborrar totes les dades</button></div>
     </div>
-    <p class="small" style="text-align:center">App d'assistència ELIT Cerdanya · v1.0</p>
+    <p class="small" style="text-align:center">App d'assistència ELIT Cerdanya · v1.1</p>
   </section>
 </main>
 
@@ -372,6 +373,38 @@ $('lAllP').onclick=function(){
   var ss=sessioActual(true);
   Array.prototype.forEach.call($('lList').querySelectorAll('.ath'),function(r){var id=r.getAttribute('data-id');if(!ss.marques[id])ss.marques[id]='P';});
   ss.actualitzat=new Date().toISOString();desa();renderLlista();toast('Marcats com a presents els que no tenien marca');
+};
+
+$('lWa').onclick=function(){
+  var s=sessioActual(false);
+  if(!s||!Object.keys(s.marques).length){toast('Primer passeu llista');return;}
+  obreModal('<h2>Compartir per WhatsApp</h2>'+
+    '<label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input type="checkbox" id="wA" style="width:20px;height:20px"> Incloure absents i justificades</label>'+
+    '<label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input type="checkbox" id="wN" style="width:20px;height:20px" checked> Incloure la nota de la sessió</label>'+
+    '<textarea id="wTxt" style="min-height:220px;font-size:14px"></textarea>'+
+    '<p class="small">Podeu retocar el text abans d\'enviar-lo. Si és per al grup de famílies, millor no posar-hi els absents.</p>'+
+    '<div class="btns"><button class="btn" id="wShare">Enviar</button><button class="btn sec" id="wCopy">Copiar</button><button class="btn sec" id="mCanc">Tancar</button></div>');
+  function genera(){
+    var l=$('lList').querySelectorAll('.ath');var g={P:[],R:[],J:[],A:[]};var tot=0;
+    Array.prototype.forEach.call(l,function(r){var id=r.getAttribute('data-id');var e=esp(id);tot++;var m=s.marques[id];if(m)g[m].push(e.nom+(e.cognoms?' '+e.cognoms:''));});
+    var p=new Date(U.data.replace(/-/g,'/'));var dia='';try{dia=p.toLocaleDateString('ca-ES',{weekday:'long'});dia=dia.charAt(0).toUpperCase()+dia.slice(1)+' ';}catch(e){}
+    var t='*ELIT Cerdanya · '+grup(U.grup).nom+'*\n📅 '+dia+dataCurta(U.data)+' · '+tipus(U.tipus).nom+'\n\n';
+    var pres=g.P.concat(g.R.map(function(n){return n+' (retard)';})).sort(function(a,b){return a.localeCompare(b,'ca');});
+    t+='✅ *Presents: '+pres.length+' de '+tot+'*\n'+pres.map(function(n,i){return (i+1)+'. '+n;}).join('\n');
+    if($('wA').checked){
+      if(g.J.length)t+='\n\n🔵 *Justificades ('+g.J.length+')*\n'+g.J.join('\n');
+      if(g.A.length)t+='\n\n❌ *Absents ('+g.A.length+')*\n'+g.A.join('\n');
+    }
+    if($('wN').checked&&s.nota)t+='\n\n📝 '+s.nota;
+    $('wTxt').value=t;
+  }
+  genera();$('wA').onchange=genera;$('wN').onchange=genera;
+  $('mCanc').onclick=tancaModal;
+  $('wCopy').onclick=function(){var t=$('wTxt').value;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){toast('Text copiat. Enganxeu-lo a WhatsApp');},function(){$('wTxt').select();document.execCommand('copy');toast('Text copiat');});}else{$('wTxt').select();document.execCommand('copy');toast('Text copiat');}};
+  $('wShare').onclick=function(){var t=$('wTxt').value;
+    if(navigator.share){navigator.share({text:t}).catch(function(){});}
+    else{window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank');}
+  };
 };
 $('lNota').onclick=function(){
   var s=sessioActual(false);
