@@ -209,7 +209,7 @@ tr:nth-child(even) td{background:var(--fila)}
       <p class="small" style="line-height:1.5">Són dades de persones menors d'edat. Recomanacions: mòbil amb bloqueig de pantalla, guardar només nom, cognoms, grup i any de naixement (cap dada de salut), no compartir les còpies en grups de WhatsApp amb famílies i esborrar les dades del dispositiu en acabar la temporada.</p>
       <div class="btns"><button class="btn perill" id="aReset">Esborrar totes les dades</button></div>
     </div>
-    <p class="small" style="text-align:center">App d'assistència ELIT Cerdanya · v1.4</p>
+    <p class="small" style="text-align:center">App d'assistència ELIT Cerdanya · v1.5</p>
   </section>
 </main>
 
@@ -682,6 +682,11 @@ if(navigator.storage&&navigator.storage.persist){try{navigator.storage.persist()
 if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){
   navigator.serviceWorker.register('sw.js').catch(function(){});
 }
+// canvi de dia automàtic si l'app queda oberta en segon pla
+var avuiRef=avui();
+function revisaDia(){var a=avui();if(a!==avuiRef){if(U.data===avuiRef)U.data=a;avuiRef=a;if(U.rFins<a)U.rFins=a;render();}}
+document.addEventListener('visibilitychange',function(){if(!document.hidden)revisaDia();});
+window.addEventListener('focus',revisaDia);setInterval(revisaDia,60000);
 // recordatori de còpia setmanal
 (function(){
   var ult=localStorage.getItem(KEY+'-ultimacopia');var n=Object.keys(S.sessions).length;
