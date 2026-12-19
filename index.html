@@ -195,13 +195,13 @@ tr:nth-child(even) td{background:var(--fila)}
     </div>
     <div class="card">
       <h2>Còpia de seguretat</h2>
-      <p class="small">Les dades es guarden només en aquest dispositiu. Feu una còpia de seguretat sovint i guardeu-la (correu, Drive, WhatsApp a vosaltres mateixos).</p>
+      <p class="small">Les dades es guarden només en aquest dispositiu. La còpia es desa xifrada amb contrasenya: deseu-la a iCloud Drive i carregueu-la al Mac per tenir-hi les mateixes dades.</p>
       <div class="btns">
         <button class="btn" id="aExport">Desar còpia de seguretat</button>
         <button class="btn sec" id="aImport">Recuperar una còpia</button>
         <input type="file" id="aFile" accept=".json,application/json" class="hidden">
       </div>
-      <div class="note">Feu una còpia cada setmana. Si canvieu de mòbil o l'esborreu, amb la còpia ho recupereu tot (opció «Substituir»).</div>
+      <div class="note"><b>Sincronitzar amb el Mac:</b> a l'iPhone, «Desar còpia de seguretat» → Desa a Fitxers → iCloud Drive. Al Mac, obriu l'app amb Safari → «Recuperar una còpia» → trieu el fitxer → «Combinar». Es queda sempre la versió més recent de cada llista.</div>
       <p class="small" id="aInfo"></p>
     </div>
     <div class="card">
@@ -209,7 +209,7 @@ tr:nth-child(even) td{background:var(--fila)}
       <p class="small" style="line-height:1.5">Són dades de persones menors d'edat. Recomanacions: mòbil amb bloqueig de pantalla, guardar només nom, cognoms, grup i any de naixement (cap dada de salut), no compartir les còpies en grups de WhatsApp amb famílies i esborrar les dades del dispositiu en acabar la temporada.</p>
       <div class="btns"><button class="btn perill" id="aReset">Esborrar totes les dades</button></div>
     </div>
-    <p class="small" style="text-align:center">App d'assistència ELIT Cerdanya · v1.3</p>
+    <p class="small" style="text-align:center">App d'assistència ELIT Cerdanya · v1.4</p>
   </section>
 </main>
 
@@ -594,10 +594,32 @@ function editaItem(tip,id){
 }
 $('aAddGrup').onclick=function(){editaItem('grup',null);};
 $('aAddTipus').onclick=function(){editaItem('tipus',null);};
+// ---- Xifratge de còpies (AES-GCM 256 + PBKDF2-SHA256) ----
+function b64(buf){var b=new Uint8Array(buf),s='';for(var i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s);}
+function unb64(t){var s=atob(t),b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return b;}
+function clau(pw,salt,iter){var enc=new TextEncoder();return crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']).then(function(k){return crypto.subtle.deriveKey({name:'PBKDF2',salt:salt,iterations:iter,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);});}
+function xifra(obj,pw){var salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),iter=310000;
+  return clau(pw,salt,iter).then(function(k){return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},k,new TextEncoder().encode(JSON.stringify(obj)));}).then(function(ct){return JSON.stringify({format:'elit-xifrat-1',iter:iter,salt:b64(salt),iv:b64(iv),dades:b64(ct)});});}
+function desxifra(E,pw){return clau(pw,unb64(E.salt),E.iter).then(function(k){return crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(E.iv)},k,unb64(E.dades));}).then(function(pt){return JSON.parse(new TextDecoder().decode(pt));});}
 $('aExport').onclick=function(){
-  var d=new Date();var nom='Assistencia_ELIT_copia_'+avui()+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0')+'.json';
-  baixaFitxer(nom,JSON.stringify(S),'application/json');
-  localStorage.setItem(KEY+'-ultimacopia',new Date().toISOString());setTimeout(renderAjustos,300);
+  if(!(window.crypto&&crypto.subtle)){alert('Aquest navegador no permet xifrar. Obriu l\'app des de l\'adreça https.');return;}
+  obreModal('<h2>Desar còpia xifrada</h2><p class="small" style="line-height:1.5">La còpia es xifra amb la vostra contrasenya. Sense ella, ningú (ni Apple, ni Google, ni nosaltres) pot llegir els noms. <b>Si l\'oblideu, la còpia no es pot recuperar.</b> Feu servir sempre la mateixa.</p>'+
+    '<label class="f">Contrasenya (mínim 8 caràcters)</label><input type="password" id="pw1" autocomplete="new-password">'+
+    '<label class="f">Repetiu la contrasenya</label><input type="password" id="pw2" autocomplete="new-password">'+
+    '<p class="small">Després trieu <b>Desa a Fitxers → iCloud Drive</b>. Al Mac, obriu l\'app i feu «Recuperar una còpia».</p>'+
+    '<div class="btns"><button class="btn" id="mOk">Xifrar i desar</button><button class="btn sec" id="mCanc">Cancel·lar</button></div>');
+  $('mCanc').onclick=tancaModal;
+  $('mOk').onclick=function(){
+    var p1=$('pw1').value,p2=$('pw2').value;
+    if(p1.length<8){alert('La contrasenya ha de tenir com a mínim 8 caràcters.');return;}
+    if(p1!==p2){alert('Les contrasenyes no coincideixen.');return;}
+    $('mOk').disabled=true;$('mOk').textContent='Xifrant…';
+    xifra(S,p1).then(function(txt){
+      var d=new Date();var nom='Assistencia_U12_'+avui()+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0')+'_xifrada.json';
+      tancaModal();baixaFitxer(nom,txt,'application/json');
+      localStorage.setItem(KEY+'-ultimacopia',new Date().toISOString());setTimeout(renderAjustos,300);
+    }).catch(function(){alert('No s\'ha pogut xifrar la còpia.');tancaModal();});
+  };
 };
 $('aImport').onclick=function(){$('aFile').value='';$('aFile').click();};
 $('aFile').onchange=function(){
@@ -605,16 +627,26 @@ $('aFile').onchange=function(){
   var rd=new FileReader();
   rd.onload=function(){
     var D;try{D=JSON.parse(rd.result);}catch(e){alert('El fitxer no és una còpia vàlida de l\'app.');return;}
+    if(D&&D.format==='elit-xifrat-1'){
+      if(!(window.crypto&&crypto.subtle)){alert('Aquest navegador no permet desxifrar. Obriu l\'app des de l\'adreça https.');return;}
+      obreModal('<h2>Còpia xifrada</h2><label class="f">Contrasenya</label><input type="password" id="pw1" autocomplete="current-password"><div class="btns"><button class="btn" id="mOk">Obrir</button><button class="btn sec" id="mCanc">Cancel·lar</button></div>');
+      $('mCanc').onclick=tancaModal;setTimeout(function(){$('pw1').focus();},50);
+      $('mOk').onclick=function(){$('mOk').disabled=true;desxifra(D,$('pw1').value).then(function(X){tancaModal();mostraCarrega(X);}).catch(function(){$('mOk').disabled=false;alert('Contrasenya incorrecta o fitxer malmès.');});};
+      return;
+    }
+    mostraCarrega(D);
+  };
+  rd.readAsText(f);
+  function mostraCarrega(D){
     if(!D||!D.grups||!D.esportistes||!D.sessions){alert('El fitxer no és una còpia vàlida de l\'app.');return;}
     obreModal('<h2>Carregar còpia</h2><p class="small">Fitxer: '+esc(f.name)+'<br>'+D.esportistes.length+' esportistes · '+Object.keys(D.sessions).length+' llistes</p>'+
-      '<div class="note"><b>Combinar</b> (recomanat): afegeix els grups, esportistes i llistes del fitxer a les que ja teniu. Si una mateixa llista existeix als dos llocs, s\'ajunten les marques i preval la més recent.</div>'+
+      '<div class="note"><b>Combinar</b> (recomanat): afegeix els grups, esportistes i llistes del fitxer a les que ja teniu. Si una mateixa llista és als dos llocs, es queda la versió més recent.</div>'+
       '<div class="warn"><b>Substituir</b>: esborra el que hi ha en aquest dispositiu i hi posa el contingut del fitxer.</div>'+
       '<div class="btns"><button class="btn" id="mMerge">Combinar</button><button class="btn perill" id="mRepl">Substituir</button><button class="btn sec" id="mCanc">Cancel·lar</button></div>');
     $('mCanc').onclick=tancaModal;
     $('mRepl').onclick=function(){if(!confirm('Segur que voleu substituir totes les dades d\'aquest dispositiu?'))return;S=D;if(!S.tipus)S.tipus=estatInicial().tipus;desa();tancaModal();toast('Dades substituïdes');render();};
     $('mMerge').onclick=function(){var r=combina(D);desa();tancaModal();toast('Combinat: +'+r.e+' esportistes, +'+r.s+' llistes noves, '+r.m+' llistes ajuntades');render();};
-  };
-  rd.readAsText(f);
+  }
 };
 function combina(D){
   var r={e:0,s:0,m:0};
@@ -632,12 +664,7 @@ function combina(D){
     var llista=(s.llista||[]).map(function(id){return mapE[id]||id;});var marques={},obs={};Object.keys(s.marques||{}).forEach(function(id){marques[mapE[id]||id]=s.marques[id];});Object.keys(s.obs||{}).forEach(function(id){obs[mapE[id]||id]=s.obs[id];});
     var ex=S.sessions[nk];
     if(!ex){S.sessions[nk]={data:s.data,grupId:gid,tipusId:tid,marques:marques,llista:llista,obs:obs,nota:s.nota||'',actualitzat:s.actualitzat||''};r.s++;return;}
-    var nouMana=(s.actualitzat||'')>(ex.actualitzat||'');
-    llista.forEach(function(id){if(!ex.llista)ex.llista=[];if(ex.llista.indexOf(id)<0)ex.llista.push(id);});
-    Object.keys(marques).forEach(function(id){if(nouMana||!ex.marques[id])ex.marques[id]=marques[id];});
-    Object.keys(obs).forEach(function(id){if(nouMana||!ex.obs[id])ex.obs[id]=obs[id];});
-    if(s.nota&&(nouMana||!ex.nota))ex.nota=s.nota;
-    if(nouMana)ex.actualitzat=s.actualitzat;
+    if((s.actualitzat||'')>(ex.actualitzat||'')){S.sessions[nk]={data:s.data,grupId:gid,tipusId:tid,marques:marques,llista:llista,obs:obs,nota:s.nota||'',actualitzat:s.actualitzat||''};}
     r.m++;
   });
   return r;
