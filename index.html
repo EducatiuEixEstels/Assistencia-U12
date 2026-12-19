@@ -209,7 +209,7 @@ tr:nth-child(even) td{background:var(--fila)}
       <p class="small" style="line-height:1.5">Són dades de persones menors d'edat. Recomanacions: mòbil amb bloqueig de pantalla, guardar només nom, cognoms, grup i any de naixement (cap dada de salut), no compartir les còpies en grups de WhatsApp amb famílies i esborrar les dades del dispositiu en acabar la temporada.</p>
       <div class="btns"><button class="btn perill" id="aReset">Esborrar totes les dades</button></div>
     </div>
-    <p class="small" style="text-align:center">App d'assistència ELIT Cerdanya · v1.2</p>
+    <p class="small" style="text-align:center">App d'assistència ELIT Cerdanya · v1.3</p>
   </section>
 </main>
 
@@ -387,23 +387,18 @@ $('lAllP').onclick=function(){
 $('lWa').onclick=function(){
   var s=sessioActual(false);
   if(!s){toast('Primer passeu llista');return;}
+  if(S.capWa==null)S.capWa='U12 Nil i Alex';
   obreModal('<h2>Compartir per WhatsApp</h2>'+
-    '<label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input type="checkbox" id="wA" style="width:20px;height:20px"> Incloure qui no ha vingut</label>'+
-    '<label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input type="checkbox" id="wN" style="width:20px;height:20px" checked> Incloure la nota de la sessió</label>'+
-    '<textarea id="wTxt" style="min-height:220px;font-size:14px"></textarea>'+
-    '<p class="small">Podeu retocar el text abans d\'enviar-lo. Si és per al grup de famílies, millor no posar-hi qui no ha vingut.</p>'+
+    '<label class="f">Capçalera</label><input type="text" id="wCap" value="'+esc(S.capWa)+'">'+
+    '<label class="f">Text</label><textarea id="wTxt" style="min-height:220px;font-size:14px"></textarea>'+
     '<div class="btns"><button class="btn" id="wShare">Enviar</button><button class="btn sec" id="wCopy">Copiar</button><button class="btn sec" id="mCanc">Tancar</button></div>');
   function genera(){
-    var pres=[],abs=[];
-    idsVisibles().forEach(function(id){var e=esp(id);var n=e.nom+(e.cognoms?' '+e.cognoms:'');(esPresent(s,id)?pres:abs).push(n);});
-    var p=new Date(U.data.replace(/-/g,'/'));var dia='';try{dia=p.toLocaleDateString('ca-ES',{weekday:'long'});dia=dia.charAt(0).toUpperCase()+dia.slice(1)+' ';}catch(e){}
-    var t='*ELIT Cerdanya · '+grup(U.grup).nom+'*\n📅 '+dia+dataCurta(U.data)+' · '+tipus(U.tipus).nom+'\n\n';
-    t+='✅ *Presents: '+pres.length+' de '+(pres.length+abs.length)+'*\n'+pres.map(function(n,i){return (i+1)+'. '+n;}).join('\n');
-    if($('wA').checked&&abs.length)t+='\n\n❌ *No han vingut ('+abs.length+')*\n'+abs.join('\n');
-    if($('wN').checked&&s.nota)t+='\n\n📝 '+s.nota;
-    $('wTxt').value=t;
+    var pres=[];
+    idsVisibles().forEach(function(id){if(esPresent(s,id)){var e=esp(id);pres.push(e.nom+(e.cognoms?' '+e.cognoms:''));}});
+    $('wTxt').value=$('wCap').value.trim()+'\n'+pres.map(function(n,i){return (i+1)+'. '+n;}).join('\n');
   }
-  genera();$('wA').onchange=genera;$('wN').onchange=genera;
+  genera();
+  $('wCap').oninput=function(){S.capWa=this.value;desa();genera();};
   $('mCanc').onclick=tancaModal;
   $('wCopy').onclick=function(){var t=$('wTxt').value;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){toast('Text copiat. Enganxeu-lo a WhatsApp');},function(){$('wTxt').select();document.execCommand('copy');toast('Text copiat');});}else{$('wTxt').select();document.execCommand('copy');toast('Text copiat');}};
   $('wShare').onclick=function(){var t=$('wTxt').value;
