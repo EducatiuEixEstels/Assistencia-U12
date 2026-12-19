@@ -71,6 +71,12 @@ textarea{min-height:110px;resize:vertical}
 .obsbtn{flex:none;width:34px;height:40px;border:0;background:none;color:#B0BAC8;cursor:pointer;padding:0}
 .obsbtn.has{color:var(--blau)}
 .obsbtn svg{width:22px;height:22px}
+.ath{cursor:pointer;border-radius:10px;padding:12px 8px;user-select:none;-webkit-user-select:none}
+.ath.on{background:var(--verdbg)}
+.tick{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid var(--linia);display:flex;align-items:center;justify-content:center;color:transparent;background:#fff}
+.tick svg{width:26px;height:26px}
+.ath.on .tick{background:var(--verd);border-color:var(--verd);color:#fff}
+.ath.on .nm b{color:var(--verd)}
 .legend{font-size:12px;color:var(--gris);margin-top:8px;line-height:1.5}
 .empty{color:var(--gris);text-align:center;padding:22px 8px;font-size:15px;line-height:1.5}
 .saved{font-size:12px;color:var(--verd);text-align:right;min-height:16px}
@@ -129,13 +135,13 @@ tr:nth-child(even) td{background:var(--fila)}
       <div class="counter" id="lCounter"></div>
       <div id="lList"></div>
       <div class="btns" id="lBtns">
-        <button class="btn lima" id="lAllP">Marcar tothom present</button>
+        <button class="btn lima" id="lAllP">Marcar / desmarcar tothom</button>
         <button class="btn" id="lWa">Compartir per WhatsApp</button>
         <button class="btn sec" id="lNota">Nota de la sessió</button>
         <button class="btn perill" id="lDel">Esborrar llista</button>
       </div>
       <div class="saved" id="lSaved"></div>
-      <div class="legend"><b>P</b> present · <b>R</b> retard · <b>J</b> falta justificada · <b>A</b> absent. Es desa automàticament.</div>
+      <div class="legend">Toqueu el nom de qui ha vingut. Qui no estigui marcat compta com a falta. Es desa automàticament.</div>
     </div>
   </section>
 
@@ -203,7 +209,7 @@ tr:nth-child(even) td{background:var(--fila)}
       <p class="small" style="line-height:1.5">Són dades de persones menors d'edat. Recomanacions: mòbil amb bloqueig de pantalla, guardar només nom, cognoms, grup i any de naixement (cap dada de salut), no compartir les còpies en grups de WhatsApp amb famílies i esborrar les dades del dispositiu en acabar la temporada.</p>
       <div class="btns"><button class="btn perill" id="aReset">Esborrar totes les dades</button></div>
     </div>
-    <p class="small" style="text-align:center">App d'assistència ELIT Cerdanya · v1.1</p>
+    <p class="small" style="text-align:center">App d'assistència ELIT Cerdanya · v1.2</p>
   </section>
 </main>
 
@@ -299,12 +305,21 @@ function render(){
 
 // ---------- PASSAR LLISTA ----------
 var ICO_OBS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+var ICO_OK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 function sessioActual(crea){
   var k=claveSessio(U.data,U.grup,U.tipus);
-  if(!S.sessions[k]&&crea){S.sessions[k]={data:U.data,grupId:U.grup,tipusId:U.tipus,marques:{},obs:{},nota:'',actualitzat:''};}
+  if(!S.sessions[k]&&crea){S.sessions[k]={data:U.data,grupId:U.grup,tipusId:U.tipus,marques:{},llista:[],obs:{},nota:'',actualitzat:''};}
   return S.sessions[k]||null;
 }
-function netejaSiBuida(k){var s=S.sessions[k];if(s&&!Object.keys(s.marques).length&&!s.nota&&!Object.keys(s.obs).length)delete S.sessions[k];}
+// Model: marques[id]='P' = present. llista = esportistes que hi havia a la llista aquell dia (qui no és present = absent).
+// Compatibilitat amb dades antigues: R compta com a present; J i A com a absent.
+function esPresent(s,id){var m=s.marques[id];return m==='P'||m==='R';}
+function idsSessio(s){var o={};(s.llista||[]).forEach(function(id){o[id]=1;});Object.keys(s.marques||{}).forEach(function(id){o[id]=1;});return Object.keys(o);}
+function idsVisibles(){return Array.prototype.map.call($('lList').querySelectorAll('.ath'),function(r){return r.getAttribute('data-id');});}
+function tocaSessio(ss){
+  var vis=idsVisibles();var o={};(ss.llista||[]).forEach(function(id){o[id]=1;});vis.forEach(function(id){o[id]=1;});ss.llista=Object.keys(o);
+  ss.actualitzat=new Date().toISOString();
+}
 function renderLlista(){
   if(!grup(U.grup))U.grup=S.grups.length?S.grups[0].id:null;
   if(!tipus(U.tipus))U.tipus=S.tipus.length?S.tipus[0].id:null;
@@ -316,36 +331,31 @@ function renderLlista(){
   if(!U.grup){list.innerHTML='<div class="empty">Creeu un grup a Ajustos.</div>';$('lBtns').classList.add('hidden');$('lCounter').innerHTML='';return;}
   var s=sessioActual(false);
   var actius=espGrup(U.grup,false);
-  // inclou esportistes de baixa que tinguin marca en aquesta sessió
-  if(s){Object.keys(s.marques).forEach(function(id){var e=esp(id);if(e&&e.baixa&&e.grupId===U.grup&&actius.indexOf(e)<0)actius.push(e);});actius.sort(ordena);}
+  if(s){idsSessio(s).forEach(function(id){var e=esp(id);if(e&&e.baixa&&e.grupId===U.grup&&actius.indexOf(e)<0)actius.push(e);});actius.sort(ordena);}
   if(!actius.length){
-    list.innerHTML='<div class="empty">Aquest grup encara no té esportistes.<br><button class="btn" id="lGoEsp" style="margin-top:12px">Afegir esportistes</button></div>';
+    list.innerHTML='<div class="empty">Encara no hi ha esportistes.<br><button class="btn" id="lGoEsp" style="margin-top:12px">Afegir esportistes</button></div>';
     $('lGoEsp').onclick=function(){U.eGrup=U.grup;mostra('esp');};
     $('lBtns').classList.add('hidden');$('lCounter').innerHTML='';$('lSaved').textContent='';return;
   }
   $('lBtns').classList.remove('hidden');
   var h='';
   actius.forEach(function(e){
-    var m=s?s.marques[e.id]:null;var o=s&&s.obs[e.id];
-    h+='<div class="ath" data-id="'+esc(e.id)+'"><div class="nm"><b>'+esc(e.nom)+'</b><small>'+esc(e.cognoms||'')+(e.baixa?' · de baixa':'')+'</small>'+(o?'<small style="color:#005FC6">'+esc(o)+'</small>':'')+'</div>'+
-      '<button class="obsbtn'+(o?' has':'')+'" aria-label="Observació">'+ICO_OBS+'</button><div class="seg">'+
-      ESTATS.map(function(x){return '<button class="'+x+(m===x?' on':'')+'" data-e="'+x+'" aria-label="'+NOM_ESTAT[x]+'">'+x+'</button>';}).join('')+'</div></div>';
+    var on=s&&esPresent(s,e.id);var o=s&&s.obs[e.id];
+    h+='<div class="ath'+(on?' on':'')+'" data-id="'+esc(e.id)+'" role="button" aria-pressed="'+(on?'true':'false')+'"><div class="nm"><b>'+esc(e.nom)+'</b><small>'+esc(e.cognoms||'')+(e.baixa?' · de baixa':'')+'</small>'+(o?'<small style="color:#005FC6">'+esc(o)+'</small>':'')+'</div>'+
+      '<button class="obsbtn'+(o?' has':'')+'" aria-label="Observació">'+ICO_OBS+'</button><div class="tick">'+ICO_OK+'</div></div>';
   });
   list.innerHTML=h;
   Array.prototype.forEach.call(list.querySelectorAll('.ath'),function(row){
     var id=row.getAttribute('data-id');
-    Array.prototype.forEach.call(row.querySelectorAll('.seg button'),function(b){
-      b.onclick=function(){
-        var ss=sessioActual(true);var x=b.getAttribute('data-e');
-        if(ss.marques[id]===x)delete ss.marques[id];else ss.marques[id]=x;
-        ss.actualitzat=new Date().toISOString();
-        var k=claveSessio(U.data,U.grup,U.tipus);netejaSiBuida(k);
-        if(desa())marcaDesat();
-        Array.prototype.forEach.call(row.querySelectorAll('.seg button'),function(bb){bb.classList.toggle('on',S.sessions[k]&&S.sessions[k].marques[id]===bb.getAttribute('data-e'));});
-        comptador();
-      };
-    });
-    row.querySelector('.obsbtn').onclick=function(){editaObs(id);};
+    row.onclick=function(){
+      var ss=sessioActual(true);
+      if(esPresent(ss,id))delete ss.marques[id];else ss.marques[id]='P';
+      tocaSessio(ss);
+      if(desa())marcaDesat();
+      var on=esPresent(ss,id);row.classList.toggle('on',on);row.setAttribute('aria-pressed',on?'true':'false');
+      comptador();
+    };
+    row.querySelector('.obsbtn').onclick=function(ev){ev.stopPropagation();editaObs(id);};
   });
   comptador();
   $('lSaved').textContent=s&&s.actualitzat?'Desat · '+new Date(s.actualitzat).toLocaleTimeString('ca-ES',{hour:'2-digit',minute:'2-digit'}):'';
@@ -354,47 +364,42 @@ function renderLlista(){
 }
 function marcaDesat(){$('lSaved').textContent='Desat · '+new Date().toLocaleTimeString('ca-ES',{hour:'2-digit',minute:'2-digit'});$('lDel').classList.remove('hidden');}
 function comptador(){
-  var s=sessioActual(false);var actius=$('lList').querySelectorAll('.ath').length;
-  var c={P:0,R:0,J:0,A:0};if(s)Object.keys(s.marques).forEach(function(id){var m=s.marques[id];if(c[m]!=null&&$('lList').querySelector('.ath[data-id="'+id+'"]'))c[m]++;});
-  var marcats=c.P+c.R+c.J+c.A;
-  $('lCounter').innerHTML='<span class="cP">'+c.P+' presents</span><span class="cR">'+c.R+' retards</span><span class="cJ">'+c.J+' justif.</span><span class="cA">'+c.A+' absents</span>'+(actius-marcats>0?'<span class="cN">'+(actius-marcats)+' sense marcar</span>':'');
+  var s=sessioActual(false);var vis=idsVisibles();
+  var p=s?vis.filter(function(id){return esPresent(s,id);}).length:0;
+  $('lCounter').innerHTML=s?'<span class="cP">'+p+' presents</span><span class="cA">'+(vis.length-p)+' no han vingut</span>':'<span class="cN">Llista sense passar · '+vis.length+' esportistes</span>';
 }
 function editaObs(id){
   var e=esp(id);var s=sessioActual(false);var o=s&&s.obs[id]||'';
-  obreModal('<h2>Observació</h2><p class="small">'+esc(nomComplet(e))+' · '+dataCurta(U.data)+'</p><textarea id="mObs" placeholder="P. ex.: marxa a les 13 h, no porta protecció d\'esquena, molèsties al genoll…">'+esc(o)+'</textarea><div class="btns"><button class="btn" id="mOk">Desar</button><button class="btn sec" id="mCanc">Cancel·lar</button></div>');
+  obreModal('<h2>Observació</h2><p class="small">'+esc(nomComplet(e))+' · '+dataCurta(U.data)+'</p><textarea id="mObs" placeholder="P. ex.: marxa a les 13 h, ha arribat tard, no porta protecció d\'esquena…">'+esc(o)+'</textarea><div class="btns"><button class="btn" id="mOk">Desar</button><button class="btn sec" id="mCanc">Cancel·lar</button></div>');
   $('mCanc').onclick=tancaModal;
-  $('mOk').onclick=function(){var v=$('mObs').value.trim();var ss=sessioActual(true);if(v)ss.obs[id]=v;else delete ss.obs[id];ss.actualitzat=new Date().toISOString();netejaSiBuida(claveSessio(U.data,U.grup,U.tipus));desa();tancaModal();renderLlista();};
+  $('mOk').onclick=function(){var v=$('mObs').value.trim();var ss=sessioActual(true);if(v)ss.obs[id]=v;else delete ss.obs[id];tocaSessio(ss);desa();tancaModal();renderLlista();};
 }
 $('dData').onchange=function(){if(this.value){U.data=this.value;renderLlista();}};
 $('dPrev').onclick=function(){U.data=sumaDies(U.data,-1);renderLlista();};
 $('dNext').onclick=function(){U.data=sumaDies(U.data,1);renderLlista();};
 $('lTipus').onchange=function(){U.tipus=this.value;desaUI();renderLlista();};
 $('lAllP').onclick=function(){
-  var ss=sessioActual(true);
-  Array.prototype.forEach.call($('lList').querySelectorAll('.ath'),function(r){var id=r.getAttribute('data-id');if(!ss.marques[id])ss.marques[id]='P';});
-  ss.actualitzat=new Date().toISOString();desa();renderLlista();toast('Marcats com a presents els que no tenien marca');
+  var ss=sessioActual(true);var vis=idsVisibles();
+  var tots=vis.every(function(id){return esPresent(ss,id);});
+  vis.forEach(function(id){if(tots)delete ss.marques[id];else ss.marques[id]='P';});
+  tocaSessio(ss);desa();renderLlista();toast(tots?'Tothom desmarcat':'Tothom marcat com a present');
 };
-
 $('lWa').onclick=function(){
   var s=sessioActual(false);
-  if(!s||!Object.keys(s.marques).length){toast('Primer passeu llista');return;}
+  if(!s){toast('Primer passeu llista');return;}
   obreModal('<h2>Compartir per WhatsApp</h2>'+
-    '<label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input type="checkbox" id="wA" style="width:20px;height:20px"> Incloure absents i justificades</label>'+
+    '<label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input type="checkbox" id="wA" style="width:20px;height:20px"> Incloure qui no ha vingut</label>'+
     '<label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input type="checkbox" id="wN" style="width:20px;height:20px" checked> Incloure la nota de la sessió</label>'+
     '<textarea id="wTxt" style="min-height:220px;font-size:14px"></textarea>'+
-    '<p class="small">Podeu retocar el text abans d\'enviar-lo. Si és per al grup de famílies, millor no posar-hi els absents.</p>'+
+    '<p class="small">Podeu retocar el text abans d\'enviar-lo. Si és per al grup de famílies, millor no posar-hi qui no ha vingut.</p>'+
     '<div class="btns"><button class="btn" id="wShare">Enviar</button><button class="btn sec" id="wCopy">Copiar</button><button class="btn sec" id="mCanc">Tancar</button></div>');
   function genera(){
-    var l=$('lList').querySelectorAll('.ath');var g={P:[],R:[],J:[],A:[]};var tot=0;
-    Array.prototype.forEach.call(l,function(r){var id=r.getAttribute('data-id');var e=esp(id);tot++;var m=s.marques[id];if(m)g[m].push(e.nom+(e.cognoms?' '+e.cognoms:''));});
+    var pres=[],abs=[];
+    idsVisibles().forEach(function(id){var e=esp(id);var n=e.nom+(e.cognoms?' '+e.cognoms:'');(esPresent(s,id)?pres:abs).push(n);});
     var p=new Date(U.data.replace(/-/g,'/'));var dia='';try{dia=p.toLocaleDateString('ca-ES',{weekday:'long'});dia=dia.charAt(0).toUpperCase()+dia.slice(1)+' ';}catch(e){}
     var t='*ELIT Cerdanya · '+grup(U.grup).nom+'*\n📅 '+dia+dataCurta(U.data)+' · '+tipus(U.tipus).nom+'\n\n';
-    var pres=g.P.concat(g.R.map(function(n){return n+' (retard)';})).sort(function(a,b){return a.localeCompare(b,'ca');});
-    t+='✅ *Presents: '+pres.length+' de '+tot+'*\n'+pres.map(function(n,i){return (i+1)+'. '+n;}).join('\n');
-    if($('wA').checked){
-      if(g.J.length)t+='\n\n🔵 *Justificades ('+g.J.length+')*\n'+g.J.join('\n');
-      if(g.A.length)t+='\n\n❌ *Absents ('+g.A.length+')*\n'+g.A.join('\n');
-    }
+    t+='✅ *Presents: '+pres.length+' de '+(pres.length+abs.length)+'*\n'+pres.map(function(n,i){return (i+1)+'. '+n;}).join('\n');
+    if($('wA').checked&&abs.length)t+='\n\n❌ *No han vingut ('+abs.length+')*\n'+abs.join('\n');
     if($('wN').checked&&s.nota)t+='\n\n📝 '+s.nota;
     $('wTxt').value=t;
   }
@@ -410,10 +415,10 @@ $('lNota').onclick=function(){
   var s=sessioActual(false);
   obreModal('<h2>Nota de la sessió</h2><p class="small">'+esc(grup(U.grup).nom)+' · '+esc(tipus(U.tipus).nom)+' · '+dataCurta(U.data)+'</p><textarea id="mNota" placeholder="P. ex.: GS a la pista Pendolista, neu dura, sessió escurçada pel vent…">'+esc(s&&s.nota||'')+'</textarea><div class="btns"><button class="btn" id="mOk">Desar</button><button class="btn sec" id="mCanc">Cancel·lar</button></div>');
   $('mCanc').onclick=tancaModal;
-  $('mOk').onclick=function(){var ss=sessioActual(true);ss.nota=$('mNota').value.trim();ss.actualitzat=new Date().toISOString();netejaSiBuida(claveSessio(U.data,U.grup,U.tipus));desa();tancaModal();renderLlista();};
+  $('mOk').onclick=function(){var ss=sessioActual(true);ss.nota=$('mNota').value.trim();tocaSessio(ss);desa();tancaModal();renderLlista();};
 };
 $('lDel').onclick=function(){
-  if(!confirm('Voleu esborrar la llista d\'aquest dia, grup i tipus de sessió?'))return;
+  if(!confirm('Voleu esborrar la llista d\'aquest dia i tipus de sessió?'))return;
   delete S.sessions[claveSessio(U.data,U.grup,U.tipus)];desa();renderLlista();toast('Llista esborrada');
 };
 
@@ -451,21 +456,20 @@ function fitxaEsp(id){
     desa();tancaModal();renderEsp();toast(id?'Esportista actualitzat':'Esportista afegit');
   };
   if(id)$('mDel').onclick=function(){
-    var n=0;Object.keys(S.sessions).forEach(function(k){if(S.sessions[k].marques[id])n++;});
+    var n=0;Object.keys(S.sessions).forEach(function(k){if(idsSessio(S.sessions[k]).indexOf(id)>=0)n++;});
     if(!confirm(n?'Aquest esportista té '+n+' sessions registrades. Si l\'elimineu, es perdrà el seu historial. Si ha deixat el club, és millor marcar «De baixa». Voleu eliminar-lo igualment?':'Voleu eliminar aquest esportista?'))return;
     S.esportistes=S.esportistes.filter(function(x){return x.id!==id;});
-    Object.keys(S.sessions).forEach(function(k){delete S.sessions[k].marques[id];delete S.sessions[k].obs[id];netejaSiBuida(k);});
+    Object.keys(S.sessions).forEach(function(k){delete S.sessions[k].marques[id];delete S.sessions[k].obs[id];if(S.sessions[k].llista)S.sessions[k].llista=S.sessions[k].llista.filter(function(x){return x!==id;});});
     desa();tancaModal();renderEsp();toast('Esportista eliminat');
   };
 }
 function resumEsportista(id){
-  var c={P:0,R:0,J:0,A:0};var obs=[];
-  Object.keys(S.sessions).forEach(function(k){var s=S.sessions[k];var m=s.marques[id];if(m)c[m]++;if(s.obs[id])obs.push({d:s.data,t:s.obs[id]});});
-  var tot=c.P+c.R+c.J+c.A;
+  var p=0,a=0;var obs=[];
+  Object.keys(S.sessions).forEach(function(k){var s=S.sessions[k];if(idsSessio(s).indexOf(id)>=0){if(esPresent(s,id))p++;else a++;}if(s.obs[id])obs.push({d:s.data,t:s.obs[id]});});
+  var tot=p+a;
   if(!tot&&!obs.length)return '';
-  obs.sort(function(a,b){return b.d.localeCompare(a.d);});
-  return '<h3>Historial de la temporada</h3><div class="stat"><div><b>'+tot+'</b><span>sessions</span></div><div><b>'+pct(c.P+c.R,tot)+'</b><span>assistència</span></div><div><b>'+c.R+'</b><span>retards</span></div></div>'+
-    '<div class="counter"><span class="cP">'+c.P+' P</span><span class="cR">'+c.R+' R</span><span class="cJ">'+c.J+' J</span><span class="cA">'+c.A+' A</span></div>'+
+  obs.sort(function(x,y){return y.d.localeCompare(x.d);});
+  return '<h3>Historial de la temporada</h3><div class="stat"><div><b>'+tot+'</b><span>sessions</span></div><div><b>'+p+'</b><span>presents</span></div><div><b>'+pct(p,tot)+'</b><span>assistència</span></div></div>'+
     (obs.length?'<h3>Observacions</h3>'+obs.map(function(o){return '<div class="small" style="margin-bottom:6px"><b>'+dataCurta(o.d)+'</b> · '+esc(o.t)+'</div>';}).join(''):'');
 }
 $('eAdd').onclick=function(){if(!S.grups.length){alert('Primer cal crear un grup a Ajustos.');return;}fitxaEsp(null);};
@@ -506,9 +510,9 @@ function sessionsFiltrades(){
 }
 function calculaResum(){
   var ss=sessionsFiltrades();var files={};
-  espGrup(U.rGrup,true).forEach(function(e){files[e.id]={e:e,P:0,R:0,J:0,A:0};});
-  ss.forEach(function(s){Object.keys(s.marques).forEach(function(id){if(!files[id]){var e=esp(id);if(!e)return;files[id]={e:e,P:0,R:0,J:0,A:0};}files[id][s.marques[id]]++;});});
-  var arr=Object.keys(files).map(function(k){return files[k];}).filter(function(f){return !f.e.baixa||(f.P+f.R+f.J+f.A)>0;}).sort(function(a,b){return ordena(a.e,b.e);});
+  espGrup(U.rGrup,true).forEach(function(e){files[e.id]={e:e,P:0,A:0};});
+  ss.forEach(function(s){idsSessio(s).forEach(function(id){if(!files[id]){var e=esp(id);if(!e)return;files[id]={e:e,P:0,A:0};}files[id][esPresent(s,id)?'P':'A']++;});});
+  var arr=Object.keys(files).map(function(k){return files[k];}).filter(function(f){return !f.e.baixa||(f.P+f.A)>0;}).sort(function(a,b){return ordena(a.e,b.e);});
   return {sessions:ss,files:arr};
 }
 function renderResum(){
@@ -519,17 +523,17 @@ function renderResum(){
   var out=$('rOut');
   if(!U.rGrup){out.innerHTML='<div class="empty">No hi ha grups.</div>';return;}
   var r=calculaResum();
-  if(!r.sessions.length){out.innerHTML='<div class="empty">No hi ha cap llista passada per a aquest grup en aquest període.</div>';return;}
-  var totM=0,totPres=0;r.files.forEach(function(f){var t=f.P+f.R+f.J+f.A;totM+=t;totPres+=f.P+f.R;});
+  if(!r.sessions.length){out.innerHTML='<div class="empty">No hi ha cap llista passada en aquest període.</div>';return;}
+  var totM=0,totPres=0;r.files.forEach(function(f){totM+=f.P+f.A;totPres+=f.P;});
   var h='<div class="stat"><div><b>'+r.sessions.length+'</b><span>sessions</span></div><div><b>'+pct(totPres,totM)+'</b><span>assistència mitjana</span></div><div><b>'+r.files.length+'</b><span>esportistes</span></div></div>';
-  h+='<div style="overflow-x:auto"><table><thead><tr><th>Esportista</th><th class="n">P</th><th class="n">R</th><th class="n">J</th><th class="n">A</th><th class="n">%</th></tr></thead><tbody>';
-  r.files.forEach(function(f){var t=f.P+f.R+f.J+f.A;
-    h+='<tr data-id="'+esc(f.e.id)+'" style="cursor:pointer"><td>'+esc(nomComplet(f.e))+(f.e.baixa?' <span class="tag baixa">Baixa</span>':'')+'</td><td class="n">'+f.P+'</td><td class="n">'+f.R+'</td><td class="n">'+f.J+'</td><td class="n">'+f.A+'</td><td class="n"><span class="pct '+classePct(f.P+f.R,t)+'">'+pct(f.P+f.R,t)+'</span></td></tr>';});
-  h+='</tbody></table></div><p class="legend">% d\'assistència = (presents + retards) / sessions amb marca. Verd ≥ 85 %, taronja 70-84 %, vermell &lt; 70 %. Toqueu un nom per veure\'n l\'historial.</p>';
+  h+='<div style="overflow-x:auto"><table><thead><tr><th>Esportista</th><th class="n">Presents</th><th class="n">Faltes</th><th class="n">%</th></tr></thead><tbody>';
+  r.files.forEach(function(f){var t=f.P+f.A;
+    h+='<tr data-id="'+esc(f.e.id)+'" style="cursor:pointer"><td>'+esc(nomComplet(f.e))+(f.e.baixa?' <span class="tag baixa">Baixa</span>':'')+'</td><td class="n">'+f.P+'</td><td class="n">'+f.A+'</td><td class="n"><span class="pct '+classePct(f.P,t)+'">'+pct(f.P,t)+'</span></td></tr>';});
+  h+='</tbody></table></div><p class="legend">% d\'assistència = presents / sessions de la llista. Verd ≥ 85 %, taronja 70-84 %, vermell &lt; 70 %. Toqueu un nom per veure\'n l\'historial.</p>';
   h+='<h3>Llistes passades</h3>';
   r.sessions.slice().reverse().forEach(function(s){
-    var c={P:0,R:0,J:0,A:0};Object.keys(s.marques).forEach(function(id){c[s.marques[id]]++;});
-    h+='<div class="sessline" data-k="'+esc(claveSessio(s.data,s.grupId,s.tipusId))+'"><div class="grow"><b>'+dataCurta(s.data)+'</b> · '+esc((tipus(s.tipusId)||{nom:'?'}).nom)+(s.nota?'<br><span class="small">'+esc(s.nota)+'</span>':'')+'</div><span class="pct g">'+(c.P+c.R)+'</span><span class="pct b">'+(c.A+c.J)+'</span><span style="color:#B0BAC8">›</span></div>';
+    var ids=idsSessio(s);var p=ids.filter(function(id){return esPresent(s,id);}).length;
+    h+='<div class="sessline" data-k="'+esc(claveSessio(s.data,s.grupId,s.tipusId))+'"><div class="grow"><b>'+dataCurta(s.data)+'</b> · '+esc((tipus(s.tipusId)||{nom:'?'}).nom)+(s.nota?'<br><span class="small">'+esc(s.nota)+'</span>':'')+'</div><span class="pct g">'+p+' / '+ids.length+'</span><span style="color:#B0BAC8">›</span></div>';
   });
   out.innerHTML=h;
   Array.prototype.forEach.call(out.querySelectorAll('tr[data-id]'),function(tr){tr.onclick=function(){fitxaEsp(tr.getAttribute('data-id'));};});
@@ -554,16 +558,16 @@ function nomFitxer(base,ext){var g=grup(U.rGrup);return base+'_'+(g?g.nom.replac
 $('rCsvRes').onclick=function(){
   var r=calculaResum();if(!r.sessions.length){toast('No hi ha dades per exportar');return;}
   var g=grup(U.rGrup).nom;
-  var l=[['Grup','Cognoms','Nom','Any naixement','Sessions','Presents','Retards','Justificades','Absents','% assistència','Estat'].join(';')];
-  r.files.forEach(function(f){var t=f.P+f.R+f.J+f.A;l.push([g,f.e.cognoms,f.e.nom,f.e.any,t,f.P,f.R,f.J,f.A,t?Math.round((f.P+f.R)*100/t):'',f.e.baixa?'Baixa':'Actiu'].map(csvCel).join(';'));});
+  var l=[['Grup','Cognoms','Nom','Any naixement','Sessions','Presents','Faltes','% assistència','Estat'].join(';')];
+  r.files.forEach(function(f){var t=f.P+f.A;l.push([g,f.e.cognoms,f.e.nom,f.e.any,t,f.P,f.A,t?Math.round(f.P*100/t):'',f.e.baixa?'Baixa':'Actiu'].map(csvCel).join(';'));});
   baixaFitxer(nomFitxer('Resum_assistencia','csv'),'\ufeff'+l.join('\r\n'),'text/csv;charset=utf-8');
 };
 $('rCsvDet').onclick=function(){
   var r=calculaResum();if(!r.sessions.length){toast('No hi ha dades per exportar');return;}
   var g=grup(U.rGrup).nom;
-  var l=[['Data','Grup','Tipus de sessió','Cognoms','Nom','Estat','Observació','Nota de la sessió'].join(';')];
-  r.sessions.forEach(function(s){Object.keys(s.marques).map(esp).filter(Boolean).sort(ordena).forEach(function(e){
-    l.push([dataCurta(s.data),g,(tipus(s.tipusId)||{nom:''}).nom,e.cognoms,e.nom,NOM_ESTAT[s.marques[e.id]],s.obs[e.id]||'',s.nota||''].map(csvCel).join(';'));});});
+  var l=[['Data','Grup','Tipus de sessió','Cognoms','Nom','Assistència','Observació','Nota de la sessió'].join(';')];
+  r.sessions.forEach(function(s){idsSessio(s).map(esp).filter(Boolean).sort(ordena).forEach(function(e){
+    l.push([dataCurta(s.data),g,(tipus(s.tipusId)||{nom:''}).nom,e.cognoms,e.nom,esPresent(s,e.id)?'Present':'Falta',s.obs[e.id]||'',s.nota||''].map(csvCel).join(';'));});});
   baixaFitxer(nomFitxer('Detall_assistencia','csv'),'\ufeff'+l.join('\r\n'),'text/csv;charset=utf-8');
 };
 
@@ -630,10 +634,11 @@ function combina(D){
   });
   Object.keys(D.sessions).forEach(function(k){
     var s=D.sessions[k];var gid=mapG[s.grupId]||s.grupId,tid=mapT[s.tipusId]||s.tipusId;var nk=claveSessio(s.data,gid,tid);
-    var marques={},obs={};Object.keys(s.marques||{}).forEach(function(id){marques[mapE[id]||id]=s.marques[id];});Object.keys(s.obs||{}).forEach(function(id){obs[mapE[id]||id]=s.obs[id];});
+    var llista=(s.llista||[]).map(function(id){return mapE[id]||id;});var marques={},obs={};Object.keys(s.marques||{}).forEach(function(id){marques[mapE[id]||id]=s.marques[id];});Object.keys(s.obs||{}).forEach(function(id){obs[mapE[id]||id]=s.obs[id];});
     var ex=S.sessions[nk];
-    if(!ex){S.sessions[nk]={data:s.data,grupId:gid,tipusId:tid,marques:marques,obs:obs,nota:s.nota||'',actualitzat:s.actualitzat||''};r.s++;return;}
+    if(!ex){S.sessions[nk]={data:s.data,grupId:gid,tipusId:tid,marques:marques,llista:llista,obs:obs,nota:s.nota||'',actualitzat:s.actualitzat||''};r.s++;return;}
     var nouMana=(s.actualitzat||'')>(ex.actualitzat||'');
+    llista.forEach(function(id){if(!ex.llista)ex.llista=[];if(ex.llista.indexOf(id)<0)ex.llista.push(id);});
     Object.keys(marques).forEach(function(id){if(nouMana||!ex.marques[id])ex.marques[id]=marques[id];});
     Object.keys(obs).forEach(function(id){if(nouMana||!ex.obs[id])ex.obs[id]=obs[id];});
     if(s.nota&&(nouMana||!ex.nota))ex.nota=s.nota;
